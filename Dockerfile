@@ -13,28 +13,31 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 # --------------------------------------------------
-# Create .env.local INSIDE the container for Next.js
-# Supports BOTH naming conventions
+# Ensure required env vars exist during BUILD time
+# (Next prerender happens during `npm run build`)
 # --------------------------------------------------
-RUN printf "SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nNEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n" \
-  "${SUPABASE_URL:-$NEXT_PUBLIC_SUPABASE_URL}" \
-  "${SUPABASE_ANON_KEY:-$NEXT_PUBLIC_SUPABASE_ANON_KEY}" \
-  "${NEXT_PUBLIC_SUPABASE_URL:-$SUPABASE_URL}" \
-  "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-$SUPABASE_ANON_KEY}" \
+RUN test -n "$NEXT_PUBLIC_SUPABASE_URL" || (echo "ERROR: NEXT_PUBLIC_SUPABASE_URL is missing during Docker build" && exit 1)
+RUN test -n "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY" || (echo "ERROR: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY is missing during Docker build" && exit 1)
+RUN test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "ERROR: SUPABASE_SERVICE_ROLE_KEY is missing during Docker build" && exit 1)
+
+# --------------------------------------------------
+# Create .env.local inside the container
+# using YOUR exact variable names
+# --------------------------------------------------
+RUN printf "NEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=%s\nSUPABASE_SERVICE_ROLE_KEY=%s\n" \
+  "$NEXT_PUBLIC_SUPABASE_URL" \
+  "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY" \
+  "$SUPABASE_SERVICE_ROLE_KEY" \
   > .env.local
 
-# --------------------------------------------------
-# 🔍 DEBUG: PROVE WHAT NEXT.JS SEES
-# (You asked for this specifically)
-# --------------------------------------------------
-RUN echo "----- .env.local (builder) -----" \
- && cat .env.local \
- && echo "--------------------------------"
+# (Optional) Debug once — REMOVE after it works
+RUN echo "----- .env.local created in builder -----" \
+ && sed 's/=.*/=***REDACTED***/' .env.local \
+ && echo "----------------------------------------"
 
-# Build Next.js
 RUN npm run build
 
-# ---- Runtime (small + secure) ----
+# ---- Runtime ----
 FROM node:20-alpine AS runner
 WORKDIR /app
 
