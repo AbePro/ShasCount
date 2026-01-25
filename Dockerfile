@@ -2,7 +2,7 @@
 FROM node:20-alpine AS base
 WORKDIR /app
 
-# ---- Dependencies (install once, cached) ----
+# ---- Dependencies (cached) ----
 FROM base AS deps
 COPY package*.json ./
 RUN npm ci
@@ -12,11 +12,24 @@ FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# ✅ Create .env.local inside the container for Next build
-# (Render Environment variables must be set in the Render dashboard)
+# --------------------------------------------------
+# Create .env.local INSIDE the container for Next.js
+# Supports BOTH naming conventions
+# --------------------------------------------------
 RUN printf "SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nNEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n" \
-  "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$NEXT_PUBLIC_SUPABASE_URL" "$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+  "${SUPABASE_URL:-$NEXT_PUBLIC_SUPABASE_URL}" \
+  "${SUPABASE_ANON_KEY:-$NEXT_PUBLIC_SUPABASE_ANON_KEY}" \
+  "${NEXT_PUBLIC_SUPABASE_URL:-$SUPABASE_URL}" \
+  "${NEXT_PUBLIC_SUPABASE_ANON_KEY:-$SUPABASE_ANON_KEY}" \
   > .env.local
+
+# --------------------------------------------------
+# 🔍 DEBUG: PROVE WHAT NEXT.JS SEES
+# (You asked for this specifically)
+# --------------------------------------------------
+RUN echo "----- .env.local (builder) -----" \
+ && cat .env.local \
+ && echo "--------------------------------"
 
 # Build Next.js
 RUN npm run build
