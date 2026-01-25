@@ -12,29 +12,11 @@ FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# --------------------------------------------------
-# Ensure required env vars exist during BUILD time
-# (Next prerender happens during `npm run build`)
-# --------------------------------------------------
-RUN test -n "$NEXT_PUBLIC_SUPABASE_URL" || (echo "ERROR: NEXT_PUBLIC_SUPABASE_URL is missing during Docker build" && exit 1)
-RUN test -n "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY" || (echo "ERROR: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY is missing during Docker build" && exit 1)
-RUN test -n "$SUPABASE_SERVICE_ROLE_KEY" || (echo "ERROR: SUPABASE_SERVICE_ROLE_KEY is missing during Docker build" && exit 1)
+# ✅ Pull Render Secret File into the build context so Next can read it during prerender
+# Render mounts secret files at /etc/secrets/<filename>
+COPY /etc/secrets/.env.local ./.env.local
 
-# --------------------------------------------------
-# Create .env.local inside the container
-# using YOUR exact variable names
-# --------------------------------------------------
-RUN printf "NEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=%s\nSUPABASE_SERVICE_ROLE_KEY=%s\n" \
-  "$NEXT_PUBLIC_SUPABASE_URL" \
-  "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY" \
-  "$SUPABASE_SERVICE_ROLE_KEY" \
-  > .env.local
-
-# (Optional) Debug once — REMOVE after it works
-RUN echo "----- .env.local created in builder -----" \
- && sed 's/=.*/=***REDACTED***/' .env.local \
- && echo "----------------------------------------"
-
+# Build Next.js
 RUN npm run build
 
 # ---- Runtime ----
@@ -43,6 +25,10 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
+
+# (Optional but nice) also copy the env file into runtime container
+# so Next has the same env file at runtime if needed
+COPY /etc/secrets/.env.local ./.env.local
 
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
